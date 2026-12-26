@@ -1617,6 +1617,20 @@ func (u *unit) run(ctx context.Context) error {
 	// unit records it, for the reads that must see what the write saw.
 	u.inTx = !standing
 
+	// A save that panics leaves the entities as one that fails, for a caller that
+	// recovers and saves again, unless its writes were committed first (#779).
+	var settled bool
+
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			if !settled {
+				u.failed(ctx, standing)
+			}
+
+			panic(recovered)
+		}
+	}()
+
 	err = u.s.transactHooked(
 		ctx,
 		several,
@@ -1685,34 +1699,16 @@ func (u *unit) run(ctx context.Context) error {
 
 			return u.touch(ctx, to)
 		},
-		u.saved,
+		func(ctx context.Context) {
+			settled = true
+
+			u.saved(ctx)
+		},
 	)
 	if err != nil {
-		for _, n := range u.order {
-			if standing && n.wrote {
-				continue
-			}
+		settled = true
 
-			for _, f := range slices.Concat(n.generated, n.stamped) {
-				f.Value(n.entity).SetZero()
-			}
-
-			n.generated, n.stamped = nil, nil
-
-			for _, p := range n.restore {
-				p.field.Value(n.entity).Set(p.value)
-			}
-
-			n.restore = nil
-		}
-
-		// What was written stays, so the tracker records it, and a retry writes
-		// only the rest instead of inserting those rows again.
-		if standing {
-			u.order = slices.DeleteFunc(u.order, func(n *node) bool { return !n.wrote })
-			u.commit(ctx)
-			u.notify(ctx)
-		}
+		u.failed(ctx, standing)
 
 		if f := u.s.settings.events.SaveFailed; f != nil && !u.clashed(err) {
 			f(ctx, err)
@@ -1722,6 +1718,37 @@ func (u *unit) run(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// failed takes back what a save that did not finish put in the entities: the
+// keys, times and versions of the rows it did not write. With standing set, each
+// statement stands once it ran, so what was written is recorded.
+func (u *unit) failed(ctx context.Context, standing bool) {
+	for _, n := range u.order {
+		if standing && n.wrote {
+			continue
+		}
+
+		for _, f := range slices.Concat(n.generated, n.stamped) {
+			f.Value(n.entity).SetZero()
+		}
+
+		n.generated, n.stamped = nil, nil
+
+		for _, p := range n.restore {
+			p.field.Value(n.entity).Set(p.value)
+		}
+
+		n.restore = nil
+	}
+
+	// What was written stays, so the tracker records it, and a retry writes
+	// only the rest instead of inserting those rows again.
+	if standing {
+		u.order = slices.DeleteFunc(u.order, func(n *node) bool { return !n.wrote })
+		u.commit(ctx)
+		u.notify(ctx)
+	}
 }
 
 // checkChildren refuses a save that would lose values of a row put into a
