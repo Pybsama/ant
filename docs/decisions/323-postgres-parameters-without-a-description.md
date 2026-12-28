@@ -1,5 +1,5 @@
 ---
-id: 315
+id: 323
 title: "PostgreSQL writes maps and UUID arrays without a statement description"
 area: values
 status: active
@@ -11,7 +11,7 @@ code: [internal/meta/json.go, internal/meta/parameter.go]
 tests: [internal/meta/bound_test.go, tests/conformance/value_handling/postgres_parameters_test.go]
 ---
 
-# 315. PostgreSQL writes maps and UUID arrays without a statement description
+# 323. PostgreSQL writes maps and UUID arrays without a statement description
 
 **In short:** For a JSON column ant binds a map as JSON text. For a UUID array it binds a slice of UUIDs as a slice of strings.
 
