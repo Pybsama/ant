@@ -217,6 +217,9 @@ func vips(ctx context.Context, accounts *ant.Table[Account]) ([]string, error) {
   `numeric(20,0)` (a key the database generates stays `bigint`), and a plain slice
   is an array, as `[]string` is `text[]`. A type with no column type fails with
   `ant.ErrNoColumnType` until `b.Column(&...).Type("...")` names one.
+  In pgx's `exec` and `simple_protocol` modes ant uses the model field to write
+  a map with string keys as JSON and a slice of Google UUIDs as `uuid[]`.
+  A raw SQL argument has no such field.
 - Only pgx converts slices, maps and plain structs. On MySQL, MariaDB, SQLite and
   SQL Server, `Open` refuses such a field with `ant.ErrNoColumnType`, naming it:
   wrap it as `ant.JSON[T]`, or give the type a `driver.Valuer` and `sql.Scanner`.
